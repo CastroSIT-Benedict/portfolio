@@ -1,8 +1,7 @@
-﻿
-@model portfolio.Models.ProjectImageUpload
+﻿@model portfolio.Models.ProjectImageUpload
 
 @{
-    ViewData["Title"] = "Upload Project Image";
+    ViewData["Title"] = "Upload Project Images";
 }
 
 @section Styles {
@@ -17,8 +16,8 @@
         <header class="editor-heading">
             <div>
                 <span class="editor-eyebrow">EDITOR / PROJECT GALLERY</span>
-                <h1>Upload Image</h1>
-                <p>Add a new visual to <strong>@ViewBag.ProjectTitle</strong>.</p>
+                <h1>Upload Images</h1>
+                <p>Add visuals to <strong>@ViewBag.ProjectTitle</strong>.</p>
             </div>
 
             <span class="editor-panel-mark">MEDIA UPLOAD</span>
@@ -38,87 +37,42 @@
                  class="editor-validation-summary">
             </div>
 
-            
-<!-- IMAGE SELECTION -->
-<div class="editor-field upload-file-field">
-    <label asp-for="ImageFile">Select Image</label>
+            <!-- IMAGE SELECTION -->
+            <div class="editor-field upload-file-field">
+                <label asp-for="ImageFiles">Select Images</label>
 
-    <label for="ImageFile" class="upload-dropzone">
-        <div class="upload-dropzone-content">
-            <span class="upload-icon">＋</span>
-            <strong>Choose an image</strong>
-            <span>JPG, PNG, or WebP · Maximum 5 MB</span>
-            <span class="upload-browse-text">Browse files</span>
-        </div>
+                <label for="ImageFiles" class="upload-dropzone">
+                    <div class="upload-dropzone-content">
+                        <span class="upload-icon">＋</span>
+                        <strong>Choose images</strong>
+                        <span>JPG, PNG, or WebP · Maximum 5 MB each</span>
+                        <span class="upload-browse-text">Browse files</span>
+                    </div>
 
-        <input asp-for="ImageFile"
-               type="file"
-               accept=".jpg,.jpeg,.png,.webp"
-               id="ImageFile"
-               class="upload-file-input" />
-    </label>
+                    <input asp-for="ImageFiles"
+                           type="file"
+                           accept=".jpg,.jpeg,.png,.webp"
+                           id="ImageFiles"
+                           class="upload-file-input"
+                           multiple />
+                </label>
 
-    <span asp-validation-for="ImageFile"
-          class="editor-validation">
-    </span>
-</div>
+                <span asp-validation-for="ImageFiles"
+                      class="editor-validation">
+                </span>
+            </div>
 
-
-            <!-- IMAGE PREVIEW -->
+            <!-- IMAGE PREVIEWS AND INDIVIDUAL DETAILS -->
             <div class="editor-field upload-preview-field">
-                <label>Image Preview</label>
+                <label>Selected Images</label>
 
-                <div id="previewContainer"
-                     class="upload-preview"
-                     hidden>
-
-                    <div class="upload-preview-image">
-                        <img id="imagePreview"
-                             src=""
-                             alt="Selected image preview" />
-                    </div>
-
-                    <div class="upload-preview-info">
-                        <span class="upload-preview-status">
-                            SELECTED IMAGE
-                        </span>
-
-                        <p id="fileName"></p>
+                <div id="previewContainer" class="upload-preview-list">
+                    <div id="previewPlaceholder"
+                         class="upload-preview-placeholder">
+                        <span class="upload-placeholder-icon">▧</span>
+                        <p>Your selected image previews will appear here.</p>
                     </div>
                 </div>
-
-                <div id="previewPlaceholder"
-                     class="upload-preview-placeholder">
-                    <span class="upload-placeholder-icon">▧</span>
-                    <p>Your image preview will appear here.</p>
-                </div>
-            </div>
-
-            <!-- CAPTION -->
-            <div class="editor-field">
-                <label asp-for="Caption">Caption <span>(Optional)</span></label>
-
-                <input asp-for="Caption"
-                       class="form-control"
-                       placeholder="Describe this image..." />
-
-                <span asp-validation-for="Caption"
-                      class="editor-validation">
-                </span>
-            </div>
-
-            <!-- DISPLAY ORDER -->
-            <div class="editor-field">
-                <label asp-for="DisplayOrder">Display Order</label>
-
-                <input asp-for="DisplayOrder"
-                       type="number"
-                       min="1"
-                       class="form-control" />
-
-                <span asp-validation-for="DisplayOrder"
-                      class="editor-validation">
-                </span>
             </div>
 
             <!-- ACTIONS -->
@@ -131,7 +85,7 @@
 
                 <button type="submit"
                         class="editor-save-button">
-                    Upload Image
+                    Upload Images
                 </button>
             </div>
 
@@ -143,43 +97,92 @@
     <partial name="_ValidationScriptsPartial" />
 
     <script>
-        const imageInput = document.getElementById("ImageFile");
+        const imageInput = document.getElementById("ImageFiles");
         const previewContainer = document.getElementById("previewContainer");
         const previewPlaceholder = document.getElementById("previewPlaceholder");
-        const imagePreview = document.getElementById("imagePreview");
-        const fileName = document.getElementById("fileName");
 
-        let currentImageUrl = null;
+        let currentImageUrls = [];
 
         imageInput.addEventListener("change", function () {
-            const file = this.files[0];
+            currentImageUrls.forEach(url => URL.revokeObjectURL(url));
+            currentImageUrls = [];
 
-            if (currentImageUrl) {
-                URL.revokeObjectURL(currentImageUrl);
-                currentImageUrl = null;
-            }
+            previewContainer.innerHTML = "";
 
-            if (!file) {
-                previewContainer.hidden = true;
+            const files = Array.from(this.files);
+
+            if (files.length === 0) {
+                previewContainer.appendChild(previewPlaceholder);
                 previewPlaceholder.hidden = false;
-                imagePreview.src = "";
-                fileName.textContent = "";
                 return;
             }
 
-            currentImageUrl = URL.createObjectURL(file);
+            files.forEach((file, index) => {
+                const imageUrl = URL.createObjectURL(file);
+                currentImageUrls.push(imageUrl);
 
-            imagePreview.src = currentImageUrl;
-            fileName.textContent = file.name;
+                const preview = document.createElement("div");
+                preview.className = "upload-preview";
 
-            previewContainer.hidden = false;
-            previewPlaceholder.hidden = true;
+                const imageWrapper = document.createElement("div");
+                imageWrapper.className = "upload-preview-image";
+
+                const image = document.createElement("img");
+                image.src = imageUrl;
+                image.alt = "Preview of " + file.name;
+
+                imageWrapper.appendChild(image);
+
+                const info = document.createElement("div");
+                info.className = "upload-preview-info";
+
+                const status = document.createElement("span");
+                status.className = "upload-preview-status";
+                status.textContent = "IMAGE " + (index + 1);
+
+                const fileName = document.createElement("p");
+                fileName.textContent = file.name;
+
+                info.appendChild(status);
+                info.appendChild(fileName);
+
+                const details = document.createElement("div");
+                details.className = "editor-field";
+
+                const captionLabel = document.createElement("label");
+                captionLabel.textContent = "Caption (Optional)";
+
+                const captionInput = document.createElement("input");
+                captionInput.type = "text";
+                captionInput.name = "Captions";
+                captionInput.className = "form-control";
+                captionInput.placeholder = "Describe this image...";
+
+                const orderLabel = document.createElement("label");
+                orderLabel.textContent = "Display Order";
+
+                const orderInput = document.createElement("input");
+                orderInput.type = "number";
+                orderInput.name = "DisplayOrders";
+                orderInput.min = "1";
+                orderInput.value = index + 1;
+                orderInput.className = "form-control";
+
+                details.appendChild(captionLabel);
+                details.appendChild(captionInput);
+                details.appendChild(orderLabel);
+                details.appendChild(orderInput);
+
+                preview.appendChild(imageWrapper);
+                preview.appendChild(info);
+                preview.appendChild(details);
+
+                previewContainer.appendChild(preview);
+            });
         });
 
         window.addEventListener("beforeunload", function () {
-            if (currentImageUrl) {
-                URL.revokeObjectURL(currentImageUrl);
-            }
+            currentImageUrls.forEach(url => URL.revokeObjectURL(url));
         });
     </script>
 }

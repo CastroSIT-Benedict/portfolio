@@ -180,7 +180,9 @@ public class ProjectsController : Controller
         });
     }
 
-    // Upload an image to Supabase Storage.
+
+
+    // Upload multiple images to Supabase Storage.
     [Authorize(Roles = "Editor")]
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -195,122 +197,186 @@ public class ProjectsController : Controller
 
         ViewBag.ProjectTitle = project.Title;
 
+        var files = model.ImageFiles;
+
+        // Check if images were selected.
+        if (files == null || files.Count == 0)
+        {
+            ModelState.AddModelError(
+                nameof(model.ImageFiles),
+                "Please select at least one image.");
+        }
+
+        // Make sure every image has its own caption and display order.
+        if (files != null)
+        {
+            if (model.Captions == null ||
+                model.Captions.Count != files.Count)
+            {
+                ModelState.AddModelError(
+                    "",
+                    "Please provide a caption for every image.");
+            }
+
+            if (model.DisplayOrders == null ||
+                model.DisplayOrders.Count != files.Count)
+            {
+                ModelState.AddModelError(
+                    "",
+                    "Please provide a display order for every image.");
+            }
+        }
+
         if (!ModelState.IsValid)
         {
             return View(model);
         }
 
-        var file = model.ImageFile!;
-
         // Allowed image types.
         var allowedTypes = new[]
         {
-            "image/jpeg",
-            "image/png",
-            "image/webp"
-        };
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    };
 
         var allowedExtensions = new[]
         {
-            ".jpg",
-            ".jpeg",
-            ".png",
-            ".webp"
-        };
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+    };
 
-        if (!allowedTypes.Contains(file.ContentType.ToLowerInvariant()) ||
-            !allowedExtensions.Contains(
-                Path.GetExtension(file.FileName).ToLowerInvariant()))
+        const long maxFileSize = 5 * 1024 * 1024;
+
+        // Validate all images before uploading.
+        for (int i = 0; i < files.Count; i++)
         {
-            ModelState.AddModelError(
-                nameof(model.ImageFile),
-                "Only JPG, PNG, and WebP images are allowed.");
+            var file = files[i];
 
+            string extension = Path.GetExtension(file.FileName)
+                .ToLowerInvariant();
+
+            if (!allowedTypes.Contains(file.ContentType.ToLowerInvariant()) ||
+                !allowedExtensions.Contains(extension))
+            {
+                ModelState.AddModelError(
+                    $"ImageFiles[{i}]",
+                    $"{file.FileName}: Only JPG, PNG, and WebP images are allowed.");
+            }
+
+            if (file.Length == 0)
+            {
+                ModelState.AddModelError(
+                    $"ImageFiles[{i}]",
+                    $"{file.FileName}: The selected image is empty.");
+            }
+
+            if (file.Length > maxFileSize)
+            {
+                ModelState.AddModelError(
+                    $"ImageFiles[{i}]",
+                    $"{file.FileName}: The image must not exceed 5 MB.");
+            }
+        }
+
+        if (!ModelState.IsValid)
+        {
             return View(model);
         }
 
-        // Check image size (5 MB maximum).
-        if (file.Length > 5 * 1024 * 1024)
+        int successfulUploads = 0;
+        int failedUploads = 0;
+
+        // Upload and save each image individually.
+        for (int i = 0; i < files.Count; i++)
         {
-            ModelState.AddModelError(
-                nameof(model.ImageFile),
-                "The image must not exceed 5 MB.");
+            var file = files[i];
 
-            return View(model);
-        }
+            // Upload image to Supabase.
+            (string ObjectPath, string PublicUrl) uploaded;
 
-        if (file.Length == 0)
-        {
-            ModelState.AddModelError(
-                nameof(model.ImageFile),
-                "The selected image is empty.");
-
-            return View(model);
-        }
-
-        // Upload image to Supabase.
-        (string ObjectPath, string PublicUrl) uploaded;
-
-        try
-        {
-            uploaded = await _storage.UploadAsync(
-                model.ProjectId,
-                file);
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to upload an image for project {ProjectId}.",
-                model.ProjectId);
-
-            ModelState.AddModelError(
-                "",
-                "We couldn't upload your image. Please check the file and try again.");
-
-            return View(model);
-        }
-
-        // Save image information in PostgreSQL.
-        try
-        {
-            await _projects.AddImageAsync(
-                model.ProjectId,
-                uploaded.PublicUrl,
-                model.Caption,
-                model.DisplayOrder);
-        }
-        catch (Exception ex)
-        {
-            // Record the database insertion failure.
-            _logger.LogError(
-                ex,
-                "Failed to save image information for project {ProjectId}.",
-                model.ProjectId);
-
-            // Attempt to remove the uploaded file from Supabase.
             try
             {
-                await _storage.DeleteAsync(uploaded.PublicUrl);
+                uploaded = await _storage.UploadAsync(
+                    model.ProjectId,
+                    file);
             }
-            catch (Exception cleanupEx)
+            catch (HttpRequestException ex)
             {
-                // Record the cleanup failure separately.
                 _logger.LogError(
-                    cleanupEx,
-                    "Failed to clean up uploaded image for project {ProjectId}.",
+                    ex,
+                    "Failed to upload image {FileName} for project {ProjectId}.",
+                    file.FileName,
                     model.ProjectId);
+
+                failedUploads++;
+                continue;
             }
 
+            // Save image information in PostgreSQL.
+            try
+            {
+                await _projects.AddImageAsync(
+                    model.ProjectId,
+                    uploaded.PublicUrl,
+                    model.Captions[i],
+                    model.DisplayOrders[i]);
+
+                successfulUploads++;
+            }
+            catch (Exception ex)
+            {
+                // Record the database insertion failure.
+                _logger.LogError(
+                    ex,
+                    "Failed to save image information for project {ProjectId}.",
+                    model.ProjectId);
+
+                // Attempt to remove the uploaded file from Supabase.
+                try
+                {
+                    await _storage.DeleteAsync(uploaded.PublicUrl);
+                }
+                catch (Exception cleanupEx)
+                {
+                    // Record the cleanup failure separately.
+                    _logger.LogError(
+                        cleanupEx,
+                        "Failed to clean up uploaded image for project {ProjectId}.",
+                        model.ProjectId);
+                }
+
+                failedUploads++;
+            }
+        }
+
+        // Handle the upload results.
+        if (successfulUploads == 0)
+        {
             ModelState.AddModelError(
                 "",
-                "We couldn't save your image. Please try again.");
+                "We couldn't upload your images. Please check the files and try again.");
 
             return View(model);
+        }
+
+        if (failedUploads > 0)
+        {
+            TempData["Error"] =
+                $"{successfulUploads} image(s) uploaded successfully, but {failedUploads} image(s) failed.";
+        }
+        else
+        {
+            TempData["Success"] =
+                $"{successfulUploads} image(s) uploaded successfully.";
         }
 
         return RedirectToAction(nameof(Index));
     }
+
+
 
     // Delete a project and its associated images.
     [Authorize(Roles = "Editor")]
